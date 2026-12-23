@@ -93,30 +93,56 @@ function scrapeDiariosEstruturados($d, limit = 30) {
 
 async function scrapePrefeituraHtml(http, cheerio, limits = {}) {
   const maxContratos = limits.contratos ?? 30;
-  const maxLicitacoes = limits.licitacoes ?? 25;
   const maxDiarios = limits.diarios ?? 15;
   const maxSecretarias = limits.secretarias ?? 20;
 
-  const { data: htmlMain } = await http.get(`${BASE}/acessoainformacao.php`);
-  const $m = cheerio.load(htmlMain);
-
-  const [{ data: htmlContratos }, { data: htmlLicit }, { data: htmlDiario }, { data: htmlGestores }] = await Promise.all([
+  const [mainRes, contratosRes, diarioRes, gestoresRes] = await Promise.allSettled([
+    http.get(`${BASE}/acessoainformacao.php`),
     http.get(`${BASE}/contratos.php`),
-    http.get(`${BASE}/licitacao.php`),
     http.get(`${BASE}/diariolista.php`),
     http.get(`${BASE}/gestores.php`, { responseType: 'text', transformResponse: [(r) => r] }),
   ]);
 
+  const failures = [];
+  const collectError = (page, res) => {
+    if (res.status === 'rejected') {
+      const msg = res.reason?.message || String(res.reason);
+      failures.push(`${page}: ${msg}`);
+      console.warn(`[Prefeitura HTML] ${page} falhou:`, msg);
+    }
+  };
+  collectError('acessoainformacao.php', mainRes);
+  collectError('contratos.php', contratosRes);
+  collectError('diariolista.php', diarioRes);
+  collectError('gestores.php', gestoresRes);
+
+  const secretarias = mainRes.status === 'fulfilled'
+    ? scrapeSecretariasFromHtml(cheerio.load(mainRes.value.data)).slice(0, maxSecretarias)
+    : [];
+  const contratos = contratosRes.status === 'fulfilled'
+    ? scrapeContratos(cheerio.load(contratosRes.value.data), maxContratos)
+    : [];
+  const gestores = gestoresRes.status === 'fulfilled'
+    ? scrapeGestoresFromHtml(gestoresRes.value.data, cheerio)
+    : [];
+  const diarios = diarioRes.status === 'fulfilled'
+    ? scrapeDiarios(cheerio.load(diarioRes.value.data), maxDiarios)
+    : [];
+  const diariosEstruturados = diarioRes.status === 'fulfilled'
+    ? scrapeDiariosEstruturados(cheerio.load(diarioRes.value.data), maxDiarios)
+    : [];
+
   const tag = (list) => list.map((item) => ({ ...item, fonteOrigem: 'html' }));
 
   return {
-    contratos: tag(scrapeContratos(cheerio.load(htmlContratos), maxContratos)),
+    contratos: tag(contratos),
     licitacoes: tag(scrapeLicitacoes()),
-    gestores: tag(scrapeGestoresFromHtml(htmlGestores, cheerio)),
-    secretarias: tag(scrapeSecretariasFromHtml($m).slice(0, maxSecretarias)),
-    diarios: scrapeDiarios(cheerio.load(htmlDiario), maxDiarios),
-    diariosEstruturados: scrapeDiariosEstruturados(cheerio.load(htmlDiario), maxDiarios),
+    gestores: tag(gestores),
+    secretarias: tag(secretarias),
+    diarios,
+    diariosEstruturados,
     fonte: `${BASE}/acessoainformacao.php (HTML)`,
+    scrapeError: failures.length > 0 ? `HTML parcial (${failures.join('; ')})` : null,
   };
 }
 

@@ -73,8 +73,8 @@ const jsonHttpClient = axios.create({
 });
 
 const scrapeHttp = createGuardedHttp(httpClient, { minDelayMs: config.fetchMinDelayMs });
-const scrapeHttpJson = createGuardedHttp(jsonHttpClient, { minDelayMs: 80 });
-const scrapeHttpGtExt = createGuardedHttp(httpClient, { minDelayMs: 100 });
+const scrapeHttpJson = createGuardedHttp(jsonHttpClient, { minDelayMs: 250 });
+const scrapeHttpGtExt = createGuardedHttp(httpClient, { minDelayMs: 250 });
 const refreshGuard = createRefreshGuard(config.refreshCooldownMs);
 const scrapeLock = createScrapeLock();
 
@@ -96,6 +96,85 @@ const detailHandler = createDetailHandler({
 function parseBRL(str) {
   if (!str) return 0;
   return parseFloat(str.replace(/[^\d,]/g, '').replace(',', '.')) || 0;
+}
+
+function preserveArray(nextArr, prevArr) {
+  return Array.isArray(nextArr) && nextArr.length > 0 ? nextArr : (prevArr || []);
+}
+
+function preservePrefeituraOnDegraded(next, prev) {
+  if (!prev) return next;
+  const contratos = preserveArray(next.contratos, prev.contratos);
+  const licitacoes = preserveArray(next.licitacoes, prev.licitacoes);
+  const secretarias = preserveArray(next.secretarias, prev.secretarias);
+  const publicacoes = preserveArray(next.publicacoes, prev.publicacoes);
+  const diarios = preserveArray(next.diarios, prev.diarios);
+  const diariosOficiais = preserveArray(next.diariosOficiais, prev.diariosOficiais);
+  const obras = preserveArray(next.obras, prev.obras);
+  const lrf = preserveArray(next.lrf, prev.lrf);
+  const gestores = preserveArray(next.gestores, prev.gestores);
+  const linksTransparencia = preserveArray(next.linksTransparencia, prev.linksTransparencia);
+  const resumoFinanceiro = next.resumoFinanceiro?.gtDisponivel
+    ? next.resumoFinanceiro
+    : (prev.resumoFinanceiro?.gtDisponivel ? prev.resumoFinanceiro : next.resumoFinanceiro);
+  const folhaPagamento = next.folhaPagamento?.porSetor?.length
+    ? next.folhaPagamento
+    : (prev.folhaPagamento?.porSetor?.length ? prev.folhaPagamento : next.folhaPagamento);
+  const saaeResumo = next.saaeResumo?.disponivel
+    ? next.saaeResumo
+    : (prev.saaeResumo?.disponivel ? prev.saaeResumo : next.saaeResumo);
+
+  return {
+    ...next,
+    contratos,
+    licitacoes,
+    secretarias,
+    publicacoes,
+    diarios,
+    diariosOficiais,
+    obras,
+    lrf,
+    gestores,
+    linksTransparencia,
+    resumoFinanceiro,
+    folhaPagamento,
+    saaeResumo,
+    resumo: {
+      ...(next.resumo || {}),
+      totalContratos: contratos.length,
+      totalLicitacoes: licitacoes.length,
+      totalPublicacoes: publicacoes.length,
+      totalObras: obras.length,
+      totalLrf: lrf.length,
+    },
+  };
+}
+
+function preserveCamaraOnDegraded(next, prev) {
+  if (!prev) return next;
+  const parlamentares = preserveArray(next.parlamentares, prev.parlamentares);
+  const sessoes = preserveArray(next.sessoes, prev.sessoes);
+  const materias = preserveArray(next.materias, prev.materias);
+  const mesaDiretora = preserveArray(next.mesaDiretora, prev.mesaDiretora);
+  const documentosTransparencia = preserveArray(next.documentosTransparencia, prev.documentosTransparencia);
+  const linksTransparencia = preserveArray(next.linksTransparencia, prev.linksTransparencia);
+
+  return {
+    ...next,
+    parlamentares,
+    sessoes,
+    materias,
+    mesaDiretora,
+    documentosTransparencia,
+    linksTransparencia,
+    resumoCamara: {
+      ...(next.resumoCamara || {}),
+      totalParlamentares: parlamentares.length,
+      totalSessoes2025: sessoes.length,
+      totalMaterias: materias.length,
+      totalDocumentosTransparencia: documentosTransparencia.length,
+    },
+  };
 }
 
 function now() { return wsHandler.now(); }
@@ -214,7 +293,7 @@ async function scrapePrefeituraInner() {
     const jsonScrapeError = jsonBundle?.scrapeError || null;
     const htmlScrapeError = htmlResult.status === 'rejected'
       ? (htmlResult.reason?.message || String(htmlResult.reason))
-      : null;
+      : (htmlBundle?.scrapeError || null);
     const upstreamScrapeError = [jsonScrapeError, htmlScrapeError].filter(Boolean).join(' ') || null;
 
     const hubLinks = hubResult.status === 'fulfilled' ? (hubResult.value?.links || []) : [];
@@ -248,17 +327,18 @@ async function scrapePrefeituraInner() {
       }),
       scrapedAt: now(),
     };
-    attachCharts(result, cache.camara);
+    const stabilized = preservePrefeituraOnDegraded(result, cache.prefeitura);
+    attachCharts(stabilized, cache.camara);
 
-    cache.prefeitura = result;
+    cache.prefeitura = stabilized;
     cache.lastUpdated.prefeitura = now();
-    console.log(`[Prefeitura] OK — ${contratos.length} contratos, ${licitacoes.length} licitações`
-      + (folhaPagamento?.porSetor?.length ? `, folha ${folhaPagamento.porSetor.length} setores` : '')
-      + (saaeResumo?.disponivel ? ', SAAE OK' : '')
-      + (gtResumo?.gtDisponivel ? ', GT financeiro OK' : '')
+    console.log(`[Prefeitura] OK — ${stabilized.contratos.length} contratos, ${stabilized.licitacoes.length} licitações`
+      + (stabilized.folhaPagamento?.porSetor?.length ? `, folha ${stabilized.folhaPagamento.porSetor.length} setores` : '')
+      + (stabilized.saaeResumo?.disponivel ? ', SAAE OK' : '')
+      + (stabilized.resumoFinanceiro?.gtDisponivel ? ', GT financeiro OK' : '')
       + (sstFolha?.disponivel ? ', SST pessoal OK' : ''));
-    if (result.error) console.warn(`[Prefeitura] aviso: ${result.error}`);
-    return result;
+    if (stabilized.error) console.warn(`[Prefeitura] aviso: ${stabilized.error}`);
+    return stabilized;
   } catch (err) {
     console.error('[Prefeitura] erro no scraping:', err.message);
     if (cache.prefeitura) return cache.prefeitura;
@@ -307,6 +387,14 @@ async function scrapeCamaraInner() {
       + ` (fontes: ${fontesUtilizadas.join('+') || 'nenhuma'})`,
     );
 
+    const camaraScrapeError = [
+      wpResult.status === 'rejected' ? `WP: ${wpResult.reason?.message || wpResult.reason}` : null,
+      htmlResult.status === 'rejected'
+        ? `HTML: ${htmlResult.reason?.message || htmlResult.reason}`
+        : (htmlBundle?.scrapeError || null),
+      portalResult.status === 'rejected' ? `Portal: ${portalResult.reason?.message || portalResult.reason}` : null,
+    ].filter(Boolean).join(' ') || null;
+
     const result = {
       ...scrapeResult.buildCamaraPayload({
         parlamentares: merged.parlamentares,
@@ -317,19 +405,21 @@ async function scrapeCamaraInner() {
         linksTransparencia: camaraTransp.buildLinksTransparenciaCamara(),
         fonte: merged.fonte,
         fontesUtilizadas,
+        scrapeError: camaraScrapeError,
       }),
       scrapedAt: now(),
     };
-    attachCharts(cache.prefeitura, result);
+    const stabilized = preserveCamaraOnDegraded(result, cache.camara);
+    attachCharts(cache.prefeitura, stabilized);
 
-    cache.camara = result;
+    cache.camara = stabilized;
     cache.lastUpdated.camara = now();
-    console.log(`[Câmara] OK — ${merged.parlamentares.length} parlamentares, ${merged.sessoes.length} sessões`);
-    if (result.error) console.warn(`[Câmara] aviso: ${result.error}`);
+    console.log(`[Câmara] OK — ${stabilized.parlamentares.length} parlamentares, ${stabilized.sessoes.length} sessões`);
+    if (stabilized.error) console.warn(`[Câmara] aviso: ${stabilized.error}`);
     else if (merged.parlamentares.length > 0) {
       console.log(`[Câmara] vereadores: ${merged.parlamentares.map((p) => p.nome).join(', ')}`);
     }
-    return result;
+    return stabilized;
   } catch (err) {
     console.error('[Câmara] erro no scraping:', err.message);
     if (cache.camara) return cache.camara;

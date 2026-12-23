@@ -59,11 +59,13 @@ async function fetchDataset(http, dataset, ano, attempt = 1) {
     return Array.isArray(parsed) ? parsed : [];
   } catch (err) {
     if (attempt < 3) {
+      const isRateOrBlock = /HTTP (403|429)/.test(err.message || '');
+      const delayMs = isRateOrBlock ? 1200 * attempt : 450 * attempt;
       console.warn(
-        `[DadosAbertos] ${dataset} tentativa ${attempt} falhou:`,
+        `[DadosAbertos] ${dataset} (${params.get('a') || 'geral'}) tentativa ${attempt} falhou:`,
         err.message || err,
       );
-      await sleep(350 * attempt);
+      await sleep(delayMs);
       return fetchDataset(http, dataset, ano, attempt + 1);
     }
     throw err;
@@ -174,27 +176,45 @@ function mapLrf(rows) {
 async function fetchDatasetMultiYear(http, dataset, primaryYear) {
   const year = primaryYear || new Date().getFullYear();
   const years = dataset === 'secretarias' ? [year] : [year, year - 1];
-  const chunks = await Promise.allSettled(
-    years.map((y) => fetchDataset(http, dataset, y)),
-  );
   const rows = [];
-  for (const chunk of chunks) {
-    if (chunk.status === 'fulfilled') rows.push(...chunk.value);
+  const errors = [];
+  for (const y of years) {
+    try {
+      const chunk = await fetchDataset(http, dataset, y);
+      rows.push(...chunk);
+    } catch (err) {
+      errors.push(`${y}: ${err.message || String(err)}`);
+    }
+  }
+  if (rows.length === 0 && errors.length > 0) {
+    throw new Error(errors.join('; '));
+  }
+  if (errors.length > 0) {
+    console.warn(`[DadosAbertos] ${dataset} parcial (${errors.join('; ')})`);
   }
   return rows;
+}
+
+async function safeDataset(http, dataset, label, year, useMultiYear) {
+  try {
+    const value = useMultiYear
+      ? await fetchDatasetMultiYear(http, dataset, year)
+      : await fetchDataset(http, dataset, year);
+    return { status: 'fulfilled', value, label };
+  } catch (reason) {
+    return { status: 'rejected', reason, label };
+  }
 }
 
 async function scrapePrefeituraDadosAbertos(http, ano) {
   const year = ano || new Date().getFullYear();
 
-  const [licSettled, contSettled, secSettled, pubSettled, obrasSettled, lrfSettled] = await Promise.allSettled([
-    fetchDatasetMultiYear(http, 'licitacoes', year),
-    fetchDatasetMultiYear(http, 'contratos', year),
-    fetchDataset(http, 'secretarias', year),
-    fetchDatasetMultiYear(http, 'publicacoes', year),
-    fetchDatasetMultiYear(http, 'obras', year),
-    fetchDatasetMultiYear(http, 'LRF', year),
-  ]);
+  const licSettled = await safeDataset(http, 'licitacoes', 'licitações', year, true);
+  const contSettled = await safeDataset(http, 'contratos', 'contratos', year, true);
+  const secSettled = await safeDataset(http, 'secretarias', 'secretarias', year, false);
+  const pubSettled = await safeDataset(http, 'publicacoes', 'publicações', year, true);
+  const obrasSettled = await safeDataset(http, 'obras', 'obras', year, true);
+  const lrfSettled = await safeDataset(http, 'LRF', 'LRF', year, true);
 
   const licRows = licSettled.status === 'fulfilled' ? licSettled.value : [];
   const contRows = contSettled.status === 'fulfilled' ? contSettled.value : [];
@@ -228,9 +248,12 @@ async function scrapePrefeituraDadosAbertos(http, ano) {
   const lrf = mergeEntitiesByRecency([mapLrf(lrfRows)]);
 
   const hasCoreData = contratos.length > 0 || licitacoes.length > 0 || secretarias.length > 0;
-  const scrapeError = !hasCoreData && failures.length > 0
-    ? `Portal municipal indisponível (${failures.slice(0, 3).join('; ')})`
-    : null;
+  let scrapeError = null;
+  if (!hasCoreData && failures.length > 0) {
+    scrapeError = `Portal municipal indisponível (${failures.slice(0, 3).join('; ')})`;
+  } else if (failures.length > 0) {
+    scrapeError = `Falha parcial nos dados abertos (${failures.slice(0, 4).join('; ')})`;
+  }
 
   return {
     contratos,

@@ -1,6 +1,6 @@
-# Fly.io (alternativa; região GRU) — ver docs/HOSPEDAGEM-GRATUITA.md
+# Fly.io (região IAD — GRU foi descontinuada) — ver docs/HOSPEDAGEM-GRATUITA.md
 app = "transparencia-caninde"
-primary_region = "gru"
+primary_region = "iad"
 
 [build]
   dockerfile = "Dockerfile"

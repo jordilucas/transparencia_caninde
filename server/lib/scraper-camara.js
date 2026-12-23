@@ -192,23 +192,49 @@ function scrapeMateriasFromHtml(html, cheerio) {
 }
 
 async function scrapeCamaraHtml(http, cheerio) {
-  const { data: htmlParl } = await http.get(`${BASE}/parlamentares/`);
-  const parlamentares = scrapeParlamentaresFromHtml(htmlParl, cheerio);
-  const mesaDiretora = scrapeMesaDiretoraFromHtml(htmlParl, cheerio);
+  const failures = [];
+  let parlamentares = [];
+  let mesaDiretora = [];
+  let sessoes = [];
+  let materias = [];
 
-  const { data: htmlSessoes } = await http.get(`${BASE}/sessoes/`);
-  const sessoes = scrapeSessoesFromHtml(htmlSessoes, cheerio);
+  try {
+    const { data: htmlParl } = await http.get(`${BASE}/parlamentares/`);
+    parlamentares = scrapeParlamentaresFromHtml(htmlParl, cheerio);
+    mesaDiretora = scrapeMesaDiretoraFromHtml(htmlParl, cheerio);
+  } catch (err) {
+    const msg = err.message || String(err);
+    failures.push(`parlamentares: ${msg}`);
+    console.warn('[Câmara HTML] parlamentares falhou:', msg);
+  }
 
-  const { data: htmlMat } = await http.get(`${BASE}/materias/`);
-  const materias = scrapeMateriasFromHtml(htmlMat, cheerio);
+  try {
+    const { data: htmlSessoes } = await http.get(`${BASE}/sessoes/`);
+    sessoes = scrapeSessoesFromHtml(htmlSessoes, cheerio);
+  } catch (err) {
+    const msg = err.message || String(err);
+    failures.push(`sessoes: ${msg}`);
+    console.warn('[Câmara HTML] sessoes falhou:', msg);
+  }
 
+  try {
+    const { data: htmlMat } = await http.get(`${BASE}/materias/`);
+    materias = scrapeMateriasFromHtml(htmlMat, cheerio);
+  } catch (err) {
+    const msg = err.message || String(err);
+    failures.push(`materias: ${msg}`);
+    console.warn('[Câmara HTML] materias falhou:', msg);
+  }
+
+  const hasAny = parlamentares.length > 0 || sessoes.length > 0 || materias.length > 0;
   return {
     parlamentares,
     sessoes,
     materias,
     mesaDiretora,
     fonte: `${BASE}/parlamentares/`,
-    fontesUtilizadas: ['html'],
+    fontesUtilizadas: hasAny ? ['html'] : [],
+    scrapeError: failures.length > 0 ? `Câmara HTML (${failures.join('; ')})` : null,
   };
 }
 

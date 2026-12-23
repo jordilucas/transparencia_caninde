@@ -13,14 +13,15 @@ function createGuardedHttp(http, { minDelayMs = 200 } = {}) {
   let chain = Promise.resolve();
 
   function schedule(fn) {
-    chain = chain.then(async () => {
+    const run = chain.then(async () => {
       const now = Date.now();
       const wait = Math.max(0, minDelayMs - (now - lastFetchAt));
       if (wait > 0) await sleep(wait);
       lastFetchAt = Date.now();
       return fn();
     });
-    return chain;
+    chain = run.catch(() => {});
+    return run;
   }
 
   return {

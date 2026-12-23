@@ -11,6 +11,7 @@ const {
   mapPublicacoes,
   isEmptyResponse,
   looksLikeHtml,
+  scrapePrefeituraDadosAbertos,
 } = require('../lib/scraper-prefeitura-dadosabertos');
 
 const fixture = (name) =>
@@ -74,5 +75,39 @@ describe('isEmptyResponse', () => {
   it('detecta HTML disfarçado de exportação', () => {
     assert.equal(looksLikeHtml('<!DOCTYPE html><html>'), true);
     assert.equal(looksLikeHtml('[{"Id":1}]'), false);
+  });
+});
+
+describe('scrapePrefeituraDadosAbertos error propagation', () => {
+  it('propaga falha parcial mesmo quando secretarias carrega', async () => {
+    const http = {
+      async get(url) {
+        if (url.includes('d=secretarias')) {
+          return {
+            status: 200,
+            data: JSON.stringify([{ Id: 1, Secretaria: 'Saúde' }]),
+          };
+        }
+        return {
+          status: 403,
+          data: 'Forbidden',
+        };
+      },
+    };
+
+    const origSetTimeout = global.setTimeout;
+    global.setTimeout = (fn) => origSetTimeout(fn, 0);
+    try {
+      const out = await scrapePrefeituraDadosAbertos(http, 2026);
+      assert.equal(out.secretarias.length, 1);
+      assert.equal(out.contratos.length, 0);
+      assert.equal(out.licitacoes.length, 0);
+      assert.ok(out.scrapeError, 'deveria reportar scrapeError quando há falha parcial');
+      assert.match(out.scrapeError, /HTTP 403/);
+      assert.match(out.scrapeError, /contratos/);
+      assert.match(out.scrapeError, /licitações/);
+    } finally {
+      global.setTimeout = origSetTimeout;
+    }
   });
 });
