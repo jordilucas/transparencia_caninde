@@ -224,7 +224,7 @@ async function fetchGtJsonSafe(http, url) {
 async function fetchComparativoGastos(
   http,
   baseYear = new Date().getFullYear(),
-  { cacheTtlMs = DEFAULT_CACHE_TTL_MS, yearsCount = 4 } = {},
+  { cacheTtlMs = DEFAULT_CACHE_TTL_MS, yearsCount = 4, delayMs = 1200 } = {},
 ) {
   const cacheKey = `${baseYear}:${yearsCount}`;
   const cached = memoryCache.get(cacheKey);
@@ -250,6 +250,7 @@ async function fetchComparativoGastos(
     } catch (err) {
       console.warn(`[Comparativo] receitas ${exercicio} indisponível:`, err.message || err);
     }
+    if (delayMs > 0) await sleep(Math.min(delayMs, 600));
     try {
       fornecedoresRows = await fetchGtJsonSafe(
         http,
@@ -259,7 +260,7 @@ async function fetchComparativoGastos(
       console.warn(`[Comparativo] fornecedores ${exercicio} indisponível:`, err.message || err);
     }
     entries.push({ exercicio, receitasRows, fornecedoresRows });
-    await sleep(300);
+    if (delayMs > 0) await sleep(delayMs);
   }
 
   const data = buildComparativoGastos(entries);

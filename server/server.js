@@ -204,7 +204,7 @@ async function scrapePrefeituraInner() {
     const year = pendingPrefeituraExercicio || new Date().getFullYear();
     pendingPrefeituraExercicio = null;
 
-    const [jsonResult, htmlResult, folhaResult, gtResult, sstResult, hubResult, lrfHtmlResult, instResult, comparativoResult] = await Promise.allSettled([
+    const [jsonResult, htmlResult, folhaResult, gtResult, sstResult, hubResult, lrfHtmlResult, instResult] = await Promise.allSettled([
       dadosAbertos.scrapePrefeituraDadosAbertos(scrapeHttpJson, year),
       scraperPrefeitura.scrapePrefeituraHtml(scrapeHttp, cheerio),
       scrapeFolha.scrapeFolhaPagamento(scrapeHttp, cheerio, year),
@@ -213,7 +213,6 @@ async function scrapePrefeituraInner() {
       scrapeHub.fetchAcessoInformacaoHub(scrapeHttp, cheerio),
       scrapePortalHtml.scrapeLrfPortalPages(scrapeHttp, cheerio),
       scrapePortalHtml.scrapeInstitucionalPortalPages(scrapeHttp, cheerio),
-      fetchComparativoGastos(scrapeHttpGtExt, year),
     ]);
 
     const jsonBundle = jsonResult.status === 'fulfilled' ? jsonResult.value : null;
@@ -270,15 +269,18 @@ async function scrapePrefeituraInner() {
     const diariosStrings = merged.diariosOficiais.slice(0, 15);
     const gestores = merged.gestores.slice(0, 4);
 
-    const comparativoGastos = comparativoResult.status === 'fulfilled' ? comparativoResult.value : null;
-    if (comparativoResult.status === 'rejected') {
-      console.warn('[Prefeitura] comparativo 4 anos indisponível:', comparativoResult.reason?.message || comparativoResult.reason);
-    } else if (comparativoGastos?.anosDisponiveis?.length) {
-      console.log(
-        `[Prefeitura] comparativo ${comparativoGastos.periodoJanela} — `
-        + `base ${comparativoGastos.anoBase} → ${comparativoGastos.anoAtual} `
-        + `(despesa ${comparativoGastos.despesaTotalVariacao || '?'})`,
-      );
+    let comparativoGastos = null;
+    try {
+      comparativoGastos = await fetchComparativoGastos(scrapeHttpGtExt, year);
+      if (comparativoGastos?.anosDisponiveis?.length) {
+        console.log(
+          `[Prefeitura] comparativo ${comparativoGastos.periodoJanela} — `
+          + `base ${comparativoGastos.anoBase} → ${comparativoGastos.anoAtual} `
+          + `(despesa ${comparativoGastos.despesaTotalVariacao || '?'})`,
+        );
+      }
+    } catch (err) {
+      console.warn('[Prefeitura] comparativo 4 anos indisponível:', err.message || err);
     }
 
     const resumoFinanceiro = buildResumoFinanceiro(

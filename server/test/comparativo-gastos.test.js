@@ -67,9 +67,9 @@ describe('comparativo-gastos', () => {
         return { data: [] };
       },
     };
-    const first = await fetchComparativoGastos(http, 2026, { cacheTtlMs: 60_000 });
+    const first = await fetchComparativoGastos(http, 2026, { cacheTtlMs: 60_000, delayMs: 0 });
     const callsAfterFirst = calls;
-    const second = await fetchComparativoGastos(http, 2026, { cacheTtlMs: 60_000 });
+    const second = await fetchComparativoGastos(http, 2026, { cacheTtlMs: 60_000, delayMs: 0 });
     assert.equal(first.anosDisponiveis[0], 2024);
     assert.equal(second.anosDisponiveis[0], 2024);
     assert.equal(calls, callsAfterFirst);
