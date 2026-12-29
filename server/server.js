@@ -24,6 +24,7 @@ const { createDetailHandler } = require('./lib/detail-handler');
 const dadosAbertos = require('./lib/scraper-prefeitura-dadosabertos');
 const camaraTransp = require('./lib/scraper-camara-transparencia');
 const { buildResumoFinanceiro } = require('./lib/finance-summary');
+const { fetchComparativoGastos } = require('./lib/comparativo-gastos');
 const scrapeFolha = require('./lib/scraper-folha-pagamento');
 const scrapeGt = require('./lib/scraper-governo-transparente');
 const mergeSources = require('./lib/merge-sources');
@@ -117,6 +118,12 @@ function preservePrefeituraOnDegraded(next, prev) {
   const resumoFinanceiro = next.resumoFinanceiro?.gtDisponivel
     ? next.resumoFinanceiro
     : (prev.resumoFinanceiro?.gtDisponivel ? prev.resumoFinanceiro : next.resumoFinanceiro);
+  const comparativoGastos = next.resumoFinanceiro?.comparativoGastos?.anosDisponiveis?.length
+    ? next.resumoFinanceiro.comparativoGastos
+    : (prev.resumoFinanceiro?.comparativoGastos || null);
+  const resumoFinanceiroMerged = resumoFinanceiro
+    ? { ...resumoFinanceiro, comparativoGastos }
+    : resumoFinanceiro;
   const folhaPagamento = next.folhaPagamento?.porSetor?.length
     ? next.folhaPagamento
     : (prev.folhaPagamento?.porSetor?.length ? prev.folhaPagamento : next.folhaPagamento);
@@ -136,7 +143,7 @@ function preservePrefeituraOnDegraded(next, prev) {
     lrf,
     gestores,
     linksTransparencia,
-    resumoFinanceiro,
+    resumoFinanceiro: resumoFinanceiroMerged,
     folhaPagamento,
     saaeResumo,
     resumo: {
@@ -197,7 +204,7 @@ async function scrapePrefeituraInner() {
     const year = pendingPrefeituraExercicio || new Date().getFullYear();
     pendingPrefeituraExercicio = null;
 
-    const [jsonResult, htmlResult, folhaResult, gtResult, sstResult, hubResult, lrfHtmlResult, instResult] = await Promise.allSettled([
+    const [jsonResult, htmlResult, folhaResult, gtResult, sstResult, hubResult, lrfHtmlResult, instResult, comparativoResult] = await Promise.allSettled([
       dadosAbertos.scrapePrefeituraDadosAbertos(scrapeHttpJson, year),
       scraperPrefeitura.scrapePrefeituraHtml(scrapeHttp, cheerio),
       scrapeFolha.scrapeFolhaPagamento(scrapeHttp, cheerio, year),
@@ -206,6 +213,7 @@ async function scrapePrefeituraInner() {
       scrapeHub.fetchAcessoInformacaoHub(scrapeHttp, cheerio),
       scrapePortalHtml.scrapeLrfPortalPages(scrapeHttp, cheerio),
       scrapePortalHtml.scrapeInstitucionalPortalPages(scrapeHttp, cheerio),
+      fetchComparativoGastos(scrapeHttpGtExt, year),
     ]);
 
     const jsonBundle = jsonResult.status === 'fulfilled' ? jsonResult.value : null;
@@ -262,7 +270,24 @@ async function scrapePrefeituraInner() {
     const diariosStrings = merged.diariosOficiais.slice(0, 15);
     const gestores = merged.gestores.slice(0, 4);
 
-    const resumoFinanceiro = buildResumoFinanceiro(merged.contratos, merged.licitacoes, year, gtResumo);
+    const comparativoGastos = comparativoResult.status === 'fulfilled' ? comparativoResult.value : null;
+    if (comparativoResult.status === 'rejected') {
+      console.warn('[Prefeitura] comparativo 4 anos indisponível:', comparativoResult.reason?.message || comparativoResult.reason);
+    } else if (comparativoGastos?.anosDisponiveis?.length) {
+      console.log(
+        `[Prefeitura] comparativo ${comparativoGastos.periodoJanela} — `
+        + `base ${comparativoGastos.anoBase} → ${comparativoGastos.anoAtual} `
+        + `(despesa ${comparativoGastos.despesaTotalVariacao || '?'})`,
+      );
+    }
+
+    const resumoFinanceiro = buildResumoFinanceiro(
+      merged.contratos,
+      merged.licitacoes,
+      year,
+      gtResumo,
+      comparativoGastos,
+    );
     const saaeResumo = saaeScraper.buildSaaeResumo(
       year,
       merged.contratos,

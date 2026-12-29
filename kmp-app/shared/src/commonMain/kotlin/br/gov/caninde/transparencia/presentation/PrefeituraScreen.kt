@@ -236,6 +236,11 @@ fun PrefeituraScreen(
                     0 -> {
                         state.resumoFinanceiro?.let { resumo ->
                             item { ResumoFinanceiroCard(resumo) }
+                            resumo.comparativoGastos?.let { comparativo ->
+                                if (comparativo.anos.isNotEmpty()) {
+                                    item { ComparativoGastosCard(comparativo) }
+                                }
+                            }
                             financasLinksItems(
                                 links = resumo.linksFinanceiros,
                                 onClick = onTransparenciaLinkClick,
@@ -868,6 +873,165 @@ fun LazyListScope.gtPortalLinksItems(
             TransparenciaLinkRow(link, onClick)
             HorizontalDivider(color = AppColors.Divider, thickness = 0.5.dp, modifier = Modifier.padding(horizontal = 16.dp))
         }
+    }
+}
+
+@Composable
+fun ComparativoGastosCard(comparativo: ComparativoGastosResumo) {
+    Card(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 16.dp, vertical = 4.dp),
+        shape = RoundedCornerShape(12.dp),
+        colors = CardDefaults.cardColors(containerColor = AppColors.Card),
+    ) {
+        Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            val titulo = if (comparativo.periodoJanela.isNotBlank()) {
+                "Comparativo de gastos (${comparativo.periodoJanela})"
+            } else {
+                "Comparativo de gastos (últimos 4 anos)"
+            }
+            Text(
+                titulo,
+                fontSize = 14.sp,
+                fontWeight = FontWeight.SemiBold,
+                color = AppColors.Navy800,
+            )
+            if (comparativo.anoBase > 0 && comparativo.anoAtual > comparativo.anoBase) {
+                Text(
+                    "Variação entre ${comparativo.anoBase} e ${comparativo.anoAtual} (${comparativo.fonte.ifBlank { "Governo Transparente" }})",
+                    fontSize = 11.sp,
+                    color = AppColors.TextSecondary,
+                )
+                ComparativoDeltaRow("Receita prevista", comparativo.receitaPrevistaVariacao)
+                ComparativoDeltaRow("Receita arrecadada", comparativo.receitaArrecadadaVariacao)
+                ComparativoDeltaRow("Despesa total (GT)", comparativo.despesaTotalVariacao)
+                ComparativoDeltaRow("Folha de pagamento", comparativo.folhaPagamentoVariacao)
+                ComparativoDeltaRow("Fornecedores (sem folha)", comparativo.fornecedoresVariacao)
+            }
+            HorizontalDivider(color = AppColors.Divider, thickness = 0.5.dp)
+            comparativo.anos.forEach { ano ->
+                Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                    Row(
+                        Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                    ) {
+                        Text(
+                            "${ano.exercicio}",
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            color = AppColors.Navy800,
+                        )
+                        if (!ano.disponivel) {
+                            Text(
+                                "Sem dados na API",
+                                fontSize = 11.sp,
+                                color = AppColors.TextTertiary,
+                            )
+                        } else if (ano.pesoFolhaPercentual.isNotBlank()) {
+                            Text(
+                                "Folha: ${ano.pesoFolhaPercentual} da despesa",
+                                fontSize = 10.sp,
+                                color = AppColors.TextSecondary,
+                            )
+                        }
+                    }
+                    if (ano.disponivel) {
+                        if (ano.receitaArrecadada.isNotBlank()) {
+                            Text(
+                                "Receita: ${ano.receitaArrecadada}" +
+                                    if (ano.receitaPrevista.isNotBlank()) " (prev. ${ano.receitaPrevista})" else "",
+                                fontSize = 11.sp,
+                                color = AppColors.TextPrimary,
+                            )
+                        }
+                        if (ano.despesaTotal.isNotBlank()) {
+                            Text(
+                                "Despesa: ${ano.despesaTotal} · Folha: ${ano.folhaPagamento.ifBlank { "—" }}",
+                                fontSize = 11.sp,
+                                color = AppColors.TextSecondary,
+                            )
+                        }
+                    }
+                }
+            }
+            if (comparativo.topVariacoesFolha.isNotEmpty()) {
+                HorizontalDivider(color = AppColors.Divider, thickness = 0.5.dp)
+                Text(
+                    "Maiores variações na folha (${comparativo.anoBase} → ${comparativo.anoAtual})",
+                    fontSize = 12.sp,
+                    fontWeight = FontWeight.Medium,
+                    color = AppColors.Navy800,
+                )
+                comparativo.topVariacoesFolha.take(5).forEach { item ->
+                    ComparativoVariacaoRow(item)
+                }
+            }
+            if (comparativo.topVariacoesFornecedores.isNotEmpty()) {
+                HorizontalDivider(color = AppColors.Divider, thickness = 0.5.dp)
+                Text(
+                    "Maiores variações em fornecedores (${comparativo.anoBase} → ${comparativo.anoAtual})",
+                    fontSize = 12.sp,
+                    fontWeight = FontWeight.Medium,
+                    color = AppColors.Navy800,
+                )
+                comparativo.topVariacoesFornecedores.take(5).forEach { item ->
+                    ComparativoVariacaoRow(item)
+                }
+            }
+            if (comparativo.observacao.isNotBlank()) {
+                Text(
+                    comparativo.observacao,
+                    fontSize = 10.sp,
+                    color = AppColors.TextTertiary,
+                    lineHeight = 14.sp,
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun ComparativoDeltaRow(label: String, delta: String) {
+    if (delta.isBlank()) return
+    val isUp = delta.startsWith("+")
+    val color = if (isUp) AppColors.Red700 else AppColors.Green700
+    Row(
+        Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.SpaceBetween,
+    ) {
+        Text(label, fontSize = 11.sp, color = AppColors.TextPrimary)
+        Text(delta, fontSize = 11.sp, fontWeight = FontWeight.SemiBold, color = color)
+    }
+}
+
+@Composable
+private fun ComparativoVariacaoRow(item: ComparativoVariacaoItem) {
+    val color = if (item.diferencaNumerica > 0) AppColors.Red700 else AppColors.Green700
+    Row(
+        Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.SpaceBetween,
+        verticalAlignment = Alignment.Top,
+    ) {
+        Column(Modifier.weight(1f).padding(end = 8.dp)) {
+            Text(
+                item.nome,
+                fontSize = 11.sp,
+                color = AppColors.TextPrimary,
+                maxLines = 2,
+            )
+            Text(
+                "${item.valorBase} → ${item.valorAtual}",
+                fontSize = 10.sp,
+                color = AppColors.TextTertiary,
+            )
+        }
+        Text(
+            item.percentual.ifBlank { item.diferenca },
+            fontSize = 11.sp,
+            fontWeight = FontWeight.SemiBold,
+            color = color,
+        )
     }
 }
 

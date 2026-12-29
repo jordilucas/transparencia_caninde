@@ -15,6 +15,7 @@ function buildResumoFinanceiro(
   licitacoes = [],
   exercicio = new Date().getFullYear(),
   gtResumo = null,
+  comparativoGastos = null,
 ) {
   const totalValor = contratos.reduce((sum, c) => sum + parseValorContrato(c), 0);
   const contratosPeriodoReferencia =
@@ -62,6 +63,7 @@ function buildResumoFinanceiro(
     convenios: gt?.convenios || [],
     gtConveniosUrl: gt?.gtConveniosUrl || `${GT_BASE}/transparencia/${GT_PREFEITURA_ID}/consultarconvenio?clean=false`,
     receitasPorRubrica: gt?.receitasPorRubrica || [],
+    comparativoGastos: comparativoGastos || gt?.comparativoGastos || null,
     aviso,
   };
 }

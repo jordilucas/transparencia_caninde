@@ -180,6 +180,53 @@ data class GtReceitaRubrica(
 )
 
 @Serializable
+data class ComparativoAnoFinanceiro(
+    val exercicio: Int = 0,
+    val disponivel: Boolean = false,
+    val receitaPrevista: String = "",
+    val receitaPrevistaNumerico: Double = 0.0,
+    val receitaArrecadada: String = "",
+    val receitaArrecadadaNumerico: Double = 0.0,
+    val despesaTotal: String = "",
+    val despesaTotalNumerico: Double = 0.0,
+    val folhaPagamento: String = "",
+    val folhaPagamentoNumerico: Double = 0.0,
+    val fornecedores: String = "",
+    val fornecedoresNumerico: Double = 0.0,
+    val pesoFolhaPercentual: String = "",
+)
+
+@Serializable
+data class ComparativoVariacaoItem(
+    val nome: String = "",
+    val valorBase: String = "",
+    val valorAtual: String = "",
+    val diferenca: String = "",
+    val diferencaNumerica: Double = 0.0,
+    val percentual: String = "",
+    val percentualNumerico: Double = 0.0,
+)
+
+@Serializable
+data class ComparativoGastosResumo(
+    val fonte: String = "",
+    val periodoJanela: String = "",
+    val anoBase: Int = 0,
+    val anoAtual: Int = 0,
+    val anosDisponiveis: List<Int> = emptyList(),
+    val anosSemDados: List<Int> = emptyList(),
+    val receitaPrevistaVariacao: String = "",
+    val receitaArrecadadaVariacao: String = "",
+    val despesaTotalVariacao: String = "",
+    val folhaPagamentoVariacao: String = "",
+    val fornecedoresVariacao: String = "",
+    val anos: List<ComparativoAnoFinanceiro> = emptyList(),
+    val topVariacoesFolha: List<ComparativoVariacaoItem> = emptyList(),
+    val topVariacoesFornecedores: List<ComparativoVariacaoItem> = emptyList(),
+    val observacao: String = "",
+)
+
+@Serializable
 data class ResumoFinanceiroPortal(
     val totalContratosValor: String = "",
     val totalContratos: Int = 0,
@@ -208,6 +255,7 @@ data class ResumoFinanceiroPortal(
     val convenios: List<GtConvenio> = emptyList(),
     val gtConveniosUrl: String = "",
     val receitasPorRubrica: List<GtReceitaRubrica> = emptyList(),
+    val comparativoGastos: ComparativoGastosResumo? = null,
     val aviso: String = "",
 )
 
