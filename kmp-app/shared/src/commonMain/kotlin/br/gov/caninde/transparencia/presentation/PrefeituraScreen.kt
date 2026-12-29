@@ -869,7 +869,10 @@ fun LazyListScope.gtPortalLinksItems(
         val secao = links.filter { it.categoria == categoria }
         if (secao.isEmpty()) continue
         item { SectionHeader(title = tituloSecao, action = "") }
-        items(secao, key = { it.url.ifBlank { it.titulo } }) { link ->
+        itemsIndexed(
+            secao,
+            key = { index, link -> "$categoria|${link.url}|${link.titulo}|$index" },
+        ) { _, link ->
             TransparenciaLinkRow(link, onClick)
             HorizontalDivider(color = AppColors.Divider, thickness = 0.5.dp, modifier = Modifier.padding(horizontal = 16.dp))
         }

@@ -56,7 +56,10 @@ fun LazyListScope.hubLinksGroupedItems(
     }
     grouped.forEach { (secao, secaoLinks) ->
         item { SectionHeader(title = secao, action = "") }
-        items(secaoLinks, key = { it.url.ifBlank { it.titulo } }) { link ->
+        itemsIndexed(
+            secaoLinks,
+            key = { index, link -> "$secao|${link.url}|${link.titulo}|$index" },
+        ) { _, link ->
             TransparenciaLinkRow(link, onClick)
             HorizontalDivider(
                 color = AppColors.Divider,
